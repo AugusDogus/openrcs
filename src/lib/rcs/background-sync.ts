@@ -10,6 +10,7 @@ import { describePhoneError } from "./phone";
 import { PhoneLease } from "./phone-lease";
 import { SyncLimits, syncUser, type SyncError, type SyncOptions, type SyncSummary } from "./sync";
 import { SyncState } from "./sync-state";
+import { Webhooks, type WebhookNotifier } from "./webhooks";
 
 /**
  * Periodic incremental sync on the server, for every user whose phone is
@@ -18,6 +19,8 @@ import { SyncState } from "./sync-state";
  * recently, take the phone lease or skip if it is busy, unlock with the
  * server key, run the incremental `syncUser` (which records the outcome in
  * `sync_state` and the session status). Failures are logged, never thrown.
+ * After each user's turn, whatever the outcome, `afterSync` runs (the
+ * new-text webhooks scan what is stored, src/lib/rcs/webhooks.ts).
  */
 
 export const BACKGROUND_SYNC = {
@@ -34,6 +37,8 @@ export type BackgroundSyncDeps = {
   readonly now: () => number;
   readonly unlock: (db: Database, userId: string) => Promise<Result<Dek | null, ServerKeyInvalidError | VaultStorageError>>;
   readonly sync: (db: Database, ctx: RcsContext, opts: SyncOptions) => Promise<Result<SyncSummary, SyncError>>;
+  /** Runs after each user's turn, whatever its outcome; must not throw (a throw is logged). */
+  readonly afterSync?: (db: Database, userId: string) => Promise<void>;
 };
 
 export type BackgroundSyncOutcome =
@@ -115,8 +120,21 @@ const tick = async (deps: BackgroundSyncDeps): Promise<ReadonlyMap<string, Backg
     );
     if (outcome.kind === "failed") log("warn", `sync for user ${userId} failed: ${outcome.message}`);
     outcomes.set(userId, outcome);
+    await deps.afterSync?.(deps.db, userId).catch((error: unknown) =>
+      log("error", `after-sync step for user ${userId} failed: ${error instanceof Error ? error.name : "unknown"}`),
+    );
   }
   return outcomes;
+};
+
+/** The webhooks' first scan of every paired user: records what is already stored. */
+const seedWebhooks = async (db: Database, webhooks: WebhookNotifier): Promise<void> => {
+  const users = await pairedUsers(db);
+  if (users.isErr()) {
+    log("error", describeForLog(users.error));
+    return;
+  }
+  for (const userId of users.value) await webhooks.scan(db, userId);
 };
 
 declare global {
@@ -152,7 +170,20 @@ export const BackgroundSync = {
   tick,
   pairedUsers,
   start,
-  /** Starts the scheduler against the app database and the real phone. */
-  startFromEnv: (): void =>
-    start(() => ({ db: getDb(), now: Date.now, unlock: ServerKey.unlock, sync: syncUser })),
+  /**
+   * Starts the scheduler against the app database and the real phone, with
+   * the new-text webhooks when OPENRCS_WEBHOOK_URLS is set. Their first scan
+   * runs now, so only messages stored after startup are alerted.
+   */
+  startFromEnv: (): void => {
+    const webhooks = Webhooks.fromEnv();
+    if (webhooks !== null) void seedWebhooks(getDb(), webhooks);
+    start(() => ({
+      db: getDb(),
+      now: Date.now,
+      unlock: ServerKey.unlock,
+      sync: syncUser,
+      afterSync: webhooks === null ? undefined : webhooks.scan,
+    }));
+  },
 } as const;

@@ -136,10 +136,35 @@ integration). Otherwise use an agent on one of your own devices.
 | `BETTER_AUTH_SECRET` | generated into `/data/secrets/auth-secret` | Signs session cookies |
 | `DATABASE_URL` | `file:/data/openrcs.db` | Any libSQL URL works |
 | `OPENRCS_BIND` | `0.0.0.0` | nginx listen address inside the container. Publish the port on `127.0.0.1` only (see "How sign-in works") |
+| `OPENRCS_WEBHOOK_URLS` | unset | https URLs, comma or space separated, for [new-text webhooks](#new-text-webhooks). Secrets: logs name them by position only |
 | `PUID` / `PGID` | `911` (Unraid template: `99` / `100`) | User and group that own `/data` and run the app |
 
 The image contains no secrets. Values you pass as env override the generated
 files.
+
+### New-text webhooks
+
+With `OPENRCS_WEBHOOK_URLS` set, openrcs POSTs to every URL when a new text
+comes in, so an agent can be woken instead of polling:
+
+```json
+{"event":"message.received","conversation_id":"16","message_id":"46797","sent_at":"2026-12-01T17:13:34.456Z"}
+```
+
+- Only ids and the time. No text, names or numbers; the receiver reads the
+  message through openrcs's MCP tools.
+- The background sync (every minute) picks up new texts. Each conversation
+  waits 45 seconds after its first new text, so a photo and the text after it
+  make one POST, naming the newest. Expect an alert one to two minutes after a
+  text arrives.
+- Only incoming texts sent in the last hour and stored after openrcs started
+  count, so a restart or a history backfill sends nothing.
+- Each attempt has 10 seconds. Timeouts, network errors, 408, 429 and 5xx are
+  retried three times (after 2, 10 and 30 seconds); other answers are not.
+  Redirects are not followed. Failures are logged as "webhook N of M", never
+  with the URL.
+- An invalid entry (anything but an absolute https URL) turns webhooks off and
+  says so in the log; syncing carries on.
 
 ## Backups, updates, moving
 

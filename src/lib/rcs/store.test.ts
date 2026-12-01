@@ -337,3 +337,20 @@ describe("searchMessages", () => {
     expect(result.isErr() && result.error._tag).toBe("SearchQueryError");
   });
 });
+
+describe("recentIncoming", () => {
+  test("lists incoming messages at or after `sinceMs`, ids and times only, oldest first", async () => {
+    (
+      await Store.upsertMessages(env.db, env.ctx, [
+        plainMessage({ messageId: "old", timestampMs: 999 }),
+        plainMessage({ messageId: "in-2", conversationId: "conv-2", timestampMs: 2_000 }),
+        plainMessage({ messageId: "in-1", timestampMs: 1_000 }),
+        plainMessage({ messageId: "mine", timestampMs: 1_500, fromMe: true }),
+      ])
+    ).unwrap();
+    expect((await Store.recentIncoming(env.db, env.userId, 1_000)).unwrap()).toEqual([
+      { messageId: "in-1", conversationId: "conv-1", timestampMs: 1_000 },
+      { messageId: "in-2", conversationId: "conv-2", timestampMs: 2_000 },
+    ]);
+  });
+});

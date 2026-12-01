@@ -143,4 +143,21 @@ describe("BackgroundSync.tick", () => {
     expect(outcomes.get(second)).toEqual({ kind: "synced", summary });
     expect(calls.map((call) => call.userId).sort()).toEqual([env.userId, second].sort());
   });
+  test("runs afterSync for each user whatever the outcome, and survives it throwing", async () => {
+    const second = await RcsTesting.createUser(env.db);
+    await RcsTesting.pair(env.db, { userId: second, dek: (await ServerKey.createWith(env.db, env.vault, second)).unwrap() });
+    const after: string[] = [];
+    const { deps: d } = deps(async (_db, ctx) =>
+      ctx.userId === env.userId ? Result.err(new RcsPhoneError({ userId: ctx.userId, operation: "sync", gmTag: "GMPhoneNotRespondingError", needsRepair: false, message: "phone off" })) : Result.ok(summary),
+    );
+    const outcomes = await BackgroundSync.tick({
+      ...d,
+      afterSync: async (_db, userId) => {
+        after.push(userId);
+        throw new Error("scan broke");
+      },
+    });
+    expect(outcomes.get(env.userId)?.kind).toBe("failed");
+    expect(after.sort()).toEqual([env.userId, second].sort());
+  });
 });

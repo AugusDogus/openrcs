@@ -756,6 +756,28 @@ const setSyncedTimestamp = (
     catch: (cause) => storageError("store.setSyncedTimestamp", userId, cause),
   });
 
+export type IncomingMessageRef = {
+  readonly messageId: string;
+  readonly conversationId: string;
+  readonly timestampMs: number;
+};
+
+/** Ids and times (no content, no DEK) of incoming messages sent at or after `sinceMs`, oldest first. */
+const recentIncoming = (
+  db: Database,
+  userId: string,
+  sinceMs: number,
+): Promise<Result<IncomingMessageRef[], RcsStorageError>> =>
+  Result.tryPromise({
+    try: () =>
+      db
+        .select({ messageId: message.messageId, conversationId: message.conversationId, timestampMs: message.timestamp })
+        .from(message)
+        .where(and(eq(message.userId, userId), eq(message.fromMe, false), gte(message.timestamp, sinceMs)))
+        .orderBy(asc(message.timestamp)),
+    catch: (cause) => storageError("store.recentIncoming", userId, cause),
+  });
+
 /** Delete every stored conversation, message and sync state of the user. No DEK needed. */
 const deleteUserData = (db: Database, userId: string): Promise<Result<void, RcsStorageError>> =>
   Result.tryPromise({
@@ -782,6 +804,7 @@ export const Store = {
   counts,
   syncedTimestamps,
   setSyncedTimestamp,
+  recentIncoming,
   deleteUserData,
 } as const;
 
