@@ -53,6 +53,19 @@ describe("GMMessage.toPlain (openmessage Extract* helpers)", () => {
     expect(GMMessage.toPlain(create(MessageSchema, { senderParticipant: { isMe: true } })).fromMe).toBe(true);
     expect(GMMessage.toPlain(create(MessageSchema, {})).fromMe).toBe(false);
   });
+
+  // Since 2026-12-01 the phone leaves fields 1 and 7 empty and sends the ids
+  // only in anotherMessageID (24) and someKindOfGroupID (23).
+  test("reads the ids from anotherMessageID and someKindOfGroupID when the top-level ids are empty", () => {
+    const plain = GMMessage.toPlain(
+      create(MessageSchema, {
+        anotherMessageID: { messageID: "46797", anotherID: "Mxtci4iTycT5eY2XhOc9LVqA" },
+        someKindOfGroupID: { conversationID: "6" },
+      }),
+    );
+    expect(plain).toMatchObject({ messageId: "46797", conversationId: "6" });
+    expect(GMMessage.id(create(MessageSchema, { messageID: "m1", anotherMessageID: { messageID: "other" } }))).toBe("m1");
+  });
 });
 
 describe("GMConversation", () => {
@@ -91,6 +104,13 @@ describe("GMConversation", () => {
     const self = GMConversation.self(conversation);
     expect(self.participantId).toBe("+1555");
     expect(self.sim?.SIMNumber).toBe(3);
+  });
+
+  test("reads the id from someKindOfGroupID when conversationID is empty", () => {
+    const fresh = create(ConversationSchema, { name: "Mater", someKindOfGroupID: { conversationID: "6" } });
+    expect(GMConversation.id(fresh)).toBe("6");
+    expect(GMConversation.toPlain(fresh).conversationId).toBe("6");
+    expect(GMConversation.id(conversation)).toBe("c1");
   });
 });
 

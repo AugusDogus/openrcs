@@ -42,6 +42,7 @@ import {
 import { AesCtrHelper } from "./crypto/aes-ctr";
 import { GMDecodeError, type GMHttpError } from "./errors";
 import type { GMLogger } from "./logger";
+import { GMConversation, GMMessage } from "./message";
 
 // libgm event_handler.go + response_acceptance.go (ResponseShape): decoding
 // and decrypting IncomingRPCMessage frames, and turning GET_UPDATES events
@@ -285,14 +286,14 @@ const routeUpdate = (rpc: DataRpc, isOld: boolean, dedup: UpdateDedup, logger: G
       break;
     case "conversationEvent":
       for (const conversation of event.value.data) {
-        if (isDuplicate(conversation.conversationID)) return effects;
+        if (isDuplicate(GMConversation.id(conversation))) return effects;
         if (isOld) continue;
         effects.push({ kind: "event", event: { type: "conversation", conversation } });
       }
       break;
     case "messageEvent":
       for (const message of event.value.data) {
-        if (isDuplicate(message.messageID)) return effects;
+        if (isDuplicate(GMMessage.id(message))) return effects;
         effects.push({ kind: "event", event: { type: "message", message, isOld } });
       }
       break;

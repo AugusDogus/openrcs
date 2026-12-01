@@ -131,12 +131,21 @@ const isFromMe = (m: Message): boolean => {
   return false;
 };
 
+/**
+ * Since 2026-12-01 the phone may leave the top-level id fields empty and send
+ * the ids only in the nested anotherMessageID / someKindOfGroupID messages.
+ */
+const firstId = (...ids: (string | undefined)[]): string => ids.find((id) => id !== undefined && id !== "") ?? "";
+
 export const GMMessage = {
+  id: (m: Message): string => firstId(m.messageID, m.anotherMessageID?.messageID),
+  conversationId: (m: Message): string => firstId(m.conversationID, m.someKindOfGroupID?.conversationID),
+
   toPlain(m: Message): PlainMessage {
     const sender = extractSender(m);
     return {
-      messageId: m.messageID,
-      conversationId: m.conversationID,
+      messageId: GMMessage.id(m),
+      conversationId: GMMessage.conversationId(m),
       timestampMs: microsToMs(m.timestamp),
       fromMe: isFromMe(m),
       senderName: nonEmpty(sender.name),
@@ -152,9 +161,11 @@ export const GMMessage = {
 } as const;
 
 export const GMConversation = {
+  id: (c: Conversation): string => firstId(c.conversationID, c.someKindOfGroupID?.conversationID),
+
   toPlain(c: Conversation): PlainConversation {
     return {
-      conversationId: c.conversationID,
+      conversationId: GMConversation.id(c),
       name: c.name,
       isGroup: c.isGroupChat,
       participants: c.participants.map((p) => ({

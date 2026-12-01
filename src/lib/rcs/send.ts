@@ -163,7 +163,7 @@ const resolveConversation = async (
       }),
     );
   }
-  if (conversation === undefined || conversation.conversationID === "") {
+  if (conversation === undefined || GMConversation.id(conversation) === "") {
     return Result.err(
       new SendTargetError({
         userId: ctx.userId,
@@ -210,7 +210,7 @@ export const sendText = (
       const tmpId = SendPayload.newTmpId();
       const sent = await client.sendMessage(
         SendPayload.text({
-          conversationId: conversation.conversationID,
+          conversationId: plainConversation.conversationId,
           text: request.text,
           participantId: self.participantId,
           sim: self.sim,
@@ -223,7 +223,7 @@ export const sendText = (
           return Result.err(
             new SendUnconfirmedError({
               userId: ctx.userId,
-              conversationId: conversation.conversationID,
+              conversationId: plainConversation.conversationId,
               message:
                 "Your phone did not confirm the send in time. The message may still be delivered, so do not resend it blindly: check the conversation's latest messages first.",
             }),
@@ -243,7 +243,7 @@ export const sendText = (
       const storedMessage = await Store.upsertMessages(db, ctx, [
         {
           messageId: tmpId,
-          conversationId: conversation.conversationID,
+          conversationId: plainConversation.conversationId,
           timestampMs,
           fromMe: true,
           senderName: null,
@@ -260,7 +260,7 @@ export const sendText = (
         console.warn(`[rcs:send] storing the sent message failed: ${describeForLog(storedMessage.error)}`);
       }
       return Result.ok({
-        conversationId: conversation.conversationID,
+        conversationId: plainConversation.conversationId,
         conversationName: plainConversation.name,
         messageId: tmpId,
         timestampMs,
